@@ -97,29 +97,26 @@ tasks:
         dir: docs
 
     docsite:start:
-        desc: Start the docsite dev server.
-        cmd: npm run start
-        dir: docs
+        desc: Serve the docsite locally with a static server.
+        cmd: python3 -m http.server 3000 --directory docs
         aliases:
             - docsite
-        deps:
-            - docs:npm:install
 
     docsite:build:public:
-        desc: Build the full docsite.
+        desc: Build the static landing site into docs/build (GitHub Pages).
         cmds:
-            - cd docs && npm run build
-        env:
-            USE_SIMPLE_CSS_MINIFIER: "true"
+            - rm -rf docs/build
+            - mkdir -p docs/build
+            - cp docs/index.html docs/build/index.html
+            - cp docs/styles.css docs/build/styles.css
+            - cp docs/robots.txt docs/build/robots.txt
         sources:
-            - "docs/*"
-            - "docs/src/**/*"
-            - "docs/docs/**/*"
-            - "docs/static/**/*"
+            - "docs/index.html"
+            - "docs/styles.css"
+            - "docs/robots.txt"
         generates:
-            - "docs/build/**/*"
-        deps:
-            - docs:npm:install
+            - "docs/build/index.html"
+            - "docs/build/styles.css"
 
     package:
         desc: Package the application for the current platform.
