@@ -488,6 +488,7 @@ func RunWebServer(listener net.Listener) {
 	gulinRouter.HandleFunc("/gulin/widgets-save", WebFnWrap(WebFnOpts{JsonErrors: true, AllowCaching: false}, WidgetSaveHandler))
 	gulinRouter.HandleFunc("/gulin/widgets-delete", WebFnWrap(WebFnOpts{JsonErrors: true, AllowCaching: false}, WidgetDeleteHandler))
 	gulinRouter.HandleFunc("/gulin/voice-transcribe", WebFnWrap(WebFnOpts{JsonErrors: true, AllowCaching: false}, aiusechat.GulinAIVoiceTranscribeHandler))
+	gulinRouter.HandleFunc("/gulin/voice-tts", WebFnWrap(WebFnOpts{JsonErrors: true, AllowCaching: false}, aiusechat.GulinAIVoiceTTSHandler))
 	vdomRouter := mux.NewRouter()
 	vdomRouter.HandleFunc("/vdom/{uuid}/{path:.*}", WebFnWrap(WebFnOpts{AllowCaching: true}, handleVDom))
 

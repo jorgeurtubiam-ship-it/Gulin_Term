@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { globalStore } from "@/app/store/global";
+import { getWebServerEndpoint } from "@/util/endpoints";
+import { GulinAIModel } from "../gulinai-model";
 import {
     audioLevelAtom,
     finalTranscriptAtom,
@@ -13,7 +15,7 @@ import {
     voiceConfigAtom,
     voiceStateAtom,
 } from "./voice-atoms";
-import { GulinAIModel } from "../gulinai-model";
+import { isTranscriptHallucination, transcribeAudio } from "./voice-transcribe-client";
 
 export class VoiceService {
     private static instance: VoiceService | null = null;
@@ -28,6 +30,13 @@ export class VoiceService {
     private recordingStartTime: number = 0;
     private isRecording: boolean = false;
     private onTranscriptReadyCallback: ((text: string) => void) | null = null;
+
+    // Estado del TTS en curso. speakGeneration permite cancelar un speak
+    // anterior cuando el usuario interrumpe (incremental y cada speak compara
+    // su generacion con la actual para abortar).
+    private speakGeneration: number = 0;
+    private currentAudio: HTMLAudioElement | null = null;
+    private currentUtterance: SpeechSynthesisUtterance | null = null;
 
     private constructor() {}
 
@@ -152,65 +161,14 @@ export class VoiceService {
 
         if (recordedBlob && recordedBlob.size > 200) {
             try {
-                // 1. Intentar primero con el transcriptor local nativo de macOS (Speech.framework / transcribe.swift - $0 tokens)
-                const api = (window as any).api;
-                if (api && typeof api.voiceTranscribeLocal === "function") {
-                    try {
-                        const base64Audio = await this.blobToBase64(recordedBlob);
-                        const localRes = await api.voiceTranscribeLocal(base64Audio, recordedBlob.type || "audio/webm");
-                        if (localRes?.success && localRes?.transcript) {
-                            finalResult = localRes.transcript.trim();
-                        }
-                    } catch (e) {
-                        console.warn("Fallo transcriptor local, usando fallback:", e);
-                    }
-                }
-
-                // 2. Fallback a Whisper (OpenAI) solo si el motor local no devolvió texto
-                if (!finalResult) {
-                    const aiConfigs = globalStore.get(GulinAIModel.getInstance().aiModeConfigs) || {};
-                    let openAiKey = "";
-                    for (const [k, v] of Object.entries(aiConfigs)) {
-                        if ((v as any)["ai:provider"] === "openai" || k.includes("openai")) {
-                            if ((v as any)["ai:apitoken"]) {
-                                openAiKey = (v as any)["ai:apitoken"];
-                                break;
-                            }
-                        }
-                    }
-
-                    if (openAiKey) {
-                        try {
-                            const formData = new FormData();
-                            const isWebm = recordedBlob.type?.includes("webm") || !recordedBlob.type?.includes("mp4");
-                            const ext = isWebm ? "webm" : "mp4";
-                            const mime = isWebm ? "audio/webm" : "audio/mp4";
-                            const cleanBlob = new Blob(this.audioChunks, { type: mime });
-                            formData.append("file", cleanBlob, `audio.${ext}`);
-                            formData.append("model", "whisper-1");
-                            formData.append("language", "es");
-
-                            const resp = await fetch("https://api.openai.com/v1/audio/transcriptions", {
-                                method: "POST",
-                                headers: {
-                                    Authorization: `Bearer ${openAiKey}`,
-                                },
-                                body: formData,
-                            });
-
-                            if (resp.ok) {
-                                const data = await resp.json();
-                                if (data && data.text) {
-                                    finalResult = data.text.trim();
-                                }
-                            } else {
-                                const err = await resp.text();
-                                console.warn("Whisper OpenAI STT status:", resp.status, err);
-                            }
-                        } catch (err) {
-                            console.warn("Error conectando con Whisper fallback:", err);
-                        }
-                    }
+                // Cadena unica de transcripcion: backend local (/gulin/voice-transcribe ->
+                // MiniMax ASR asr-1.0 -> Gemini -> Whisper) con fallback a Whisper directo.
+                // El audio se convierte a WAV 16k mono porque MiniMax no acepta webm/matroska
+                // (formato que produce Chrome por defecto).
+                const outcome = await transcribeAudio(recordedBlob);
+                finalResult = outcome.text;
+                if (!finalResult && outcome.error) {
+                    console.warn("Sin transcripcion de voz:", outcome.error, outcome.attempts);
                 }
             } catch (err) {
                 console.warn("Error en transcripción de voz:", err);
@@ -235,44 +193,7 @@ export class VoiceService {
     }
 
     public static isWhisperHallucination(text: string): boolean {
-        if (!text || !text.trim()) return true;
-        const lower = text.toLowerCase().trim();
-        const hallucinations = [
-            "amara.org",
-            "amara",
-            "subtítulos realizados",
-            "subtitulos realizados",
-            "subtítulo realizado",
-            "subtitulo realizado",
-            "comunidad de amara",
-            "sous-titres",
-            "subtitles by",
-            "translated by",
-            "thank you for watching",
-            "thanks for watching",
-            "gracias por ver",
-            "suscríbete a mi canal",
-            "suscribete a mi canal",
-            "suscríbete al canal",
-            "suscribete al canal",
-            "suscríbete",
-            "suscribete",
-            "¡suscríbete!",
-            "like y suscríbete",
-            "hasta la próxima",
-            "hasta la proxima",
-            "bye bye",
-            "mbc 뉴스",
-            "un subtítulo",
-        ];
-        for (const h of hallucinations) {
-            if (lower.includes(h)) return true;
-        }
-        const alphaNumericOnly = lower.replace(/[^a-záéíóúüñ0-9]/gi, "").trim();
-        if (alphaNumericOnly.length < 2) {
-            return true;
-        }
-        return false;
+        return isTranscriptHallucination(text);
     }
 
     public cancelRecording() {
@@ -335,14 +256,53 @@ export class VoiceService {
 
         this.animationFrameId = requestAnimationFrame(updateMeter);
     }
-
-    private currentUtterance: SpeechSynthesisUtterance | null = null;
-    private currentAudio: HTMLAudioElement | null = null;
+    /** Reproduce una cola de chunks de audio (mp3) sin cortarse entre ellos. */
+    private async playAudioChunks(chunks: string[], mimeType: string, generation: number): Promise<void> {
+        for (const base64 of chunks) {
+            if (generation !== this.speakGeneration) {
+                return;
+            }
+            const binary = atob(base64);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) {
+                bytes[i] = binary.charCodeAt(i);
+            }
+            const url = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+            const audio = new Audio(url);
+            this.currentAudio = audio;
+            await new Promise<void>((resolve) => {
+                audio.onended = () => {
+                    URL.revokeObjectURL(url);
+                    if (this.currentAudio === audio) {
+                        this.currentAudio = null;
+                    }
+                    resolve();
+                };
+                audio.onerror = (e) => {
+                    console.warn("Error reproduciendo audio:", e);
+                    URL.revokeObjectURL(url);
+                    if (this.currentAudio === audio) {
+                        this.currentAudio = null;
+                    }
+                    resolve();
+                };
+                audio.play().catch((e) => {
+                    console.warn("No se pudo reproducir el audio:", e);
+                    URL.revokeObjectURL(url);
+                    resolve();
+                });
+            });
+        }
+        if (generation === this.speakGeneration) {
+            globalStore.set(voiceStateAtom, "idle");
+        }
+    }
 
     public async speakResponse(text: string) {
         if (typeof window === "undefined") return;
 
         this.stopSpeaking();
+        const generation = ++this.speakGeneration;
 
         const cleanText = this.cleanMarkdownForSpeech(text);
         if (!cleanText || cleanText.trim().length === 0) return;
@@ -350,80 +310,48 @@ export class VoiceService {
         globalStore.set(voiceStateAtom, "speaking");
 
         const aiConfigs = globalStore.get(GulinAIModel.getInstance().aiModeConfigs) || {};
-        let miniMaxKey = "";
         let openAiKey = "";
         for (const [k, v] of Object.entries(aiConfigs)) {
             const val = v as any;
             const provider = (val["ai:provider"] || "").toLowerCase();
             const apitoken = val["ai:apitoken"] || "";
-            if (provider.includes("minimax") || k.toLowerCase().includes("minimax")) {
-                if (apitoken) miniMaxKey = apitoken;
-            }
             if (provider.includes("openai") || k.toLowerCase().includes("openai")) {
                 if (apitoken) openAiKey = apitoken;
             }
         }
 
-        // 1. MiniMax Speech T2A (speech-01-turbo) - Voz ultra realista en tu plan
-        if (miniMaxKey) {
+        // 1. MiniMax TTS via backend local (/gulin/voice-tts)
+        //    - la API key se queda en el servidor (no viaja al navegador)
+        //    - el texto se trocea porque t2a_v2 tiene limite por peticion
+        //    - se leen los errores de MiniMax (base_resp.status_code) en vez de ignorarlos
+        //    - modelo y voz se pueden cambiar sin recompilar:
+        //      localStorage.setItem("gulin.voice.ttsModel", "speech-2.8-hd")
+        //      localStorage.setItem("gulin.voice.ttsVoice", "Spanish_Narrator")
+        const ttsModel = localStorage.getItem("gulin.voice.ttsModel") || "speech-2.6-hd";
+        const ttsVoice = localStorage.getItem("gulin.voice.ttsVoice") || "Spanish_Narrator";
+        {
             try {
-                const resp = await fetch("https://api.minimax.io/v1/t2a_v2", {
+                const resp = await fetch(`${getWebServerEndpoint()}/gulin/voice-tts`, {
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
-                        Authorization: `Bearer ${miniMaxKey}`,
                     },
                     body: JSON.stringify({
-                        model: "speech-01-turbo",
                         text: cleanText,
-                        stream: false,
-                        voice_setting: {
-                            voice_id: "male-qn-qingse",
-                            speed: 1.0,
-                            vol: 1.0,
-                            pitch: 0,
-                        },
-                        audio_setting: {
-                            sample_rate: 32000,
-                            bitrate: 128000,
-                            format: "mp3",
-                            channel: 1,
-                        },
+                        model: ttsModel,
+                        voice: ttsVoice,
+                        languageBoost: "Spanish",
                     }),
                 });
 
-                if (resp.ok) {
-                    const data = await resp.json();
-                    if (data?.data?.audio) {
-                        const hex = data.data.audio;
-                        const bytes = new Uint8Array(hex.match(/.{1,2}/g)!.map((byte: string) => parseInt(byte, 16)));
-                        const blob = new Blob([bytes], { type: "audio/mp3" });
-                        const audioUrl = URL.createObjectURL(blob);
-                        const audio = new Audio(audioUrl);
-                        this.currentAudio = audio;
-
-                        audio.onplay = () => {
-                            globalStore.set(voiceStateAtom, "speaking");
-                        };
-
-                        audio.onended = () => {
-                            this.currentAudio = null;
-                            globalStore.set(voiceStateAtom, "idle");
-                            URL.revokeObjectURL(audioUrl);
-                        };
-
-                        audio.onerror = (e) => {
-                            console.warn("Error reproduciendo audio MiniMax T2A:", e);
-                            this.currentAudio = null;
-                            globalStore.set(voiceStateAtom, "idle");
-                        };
-
-                        await audio.play();
-                        return;
-                    }
+                const data = await resp.json().catch(() => null);
+                if (data?.success && Array.isArray(data.chunks) && data.chunks.length > 0) {
+                    await this.playAudioChunks(data.chunks, data.mimeType || "audio/mpeg", generation);
+                    return;
                 }
+                console.warn("MiniMax TTS sin audio:", data?.error || data);
             } catch (err) {
-                console.warn("MiniMax T2A error:", err);
+                console.warn("MiniMax TTS error:", err);
             }
         }
 
@@ -517,6 +445,8 @@ export class VoiceService {
     }
 
     public stopSpeaking() {
+        this.speakGeneration++;
+
         if (this.currentAudio) {
             try {
                 this.currentAudio.pause();
@@ -573,20 +503,6 @@ export class VoiceService {
 
         return text;
     }
-
-    private blobToBase64(blob: Blob): Promise<string> {
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onloadend = () => {
-                const base64data = reader.result as string;
-                const pureBase64 = base64data.split(",")[1] || base64data;
-                resolve(pureBase64);
-            };
-            reader.onerror = reject;
-            reader.readAsDataURL(blob);
-        });
-    }
-
     private playTone(freq: number, duration: number, type: OscillatorType = "sine") {
         try {
             const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;

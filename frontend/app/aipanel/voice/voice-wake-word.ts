@@ -11,7 +11,7 @@ import {
     voiceStateAtom,
 } from "./voice-atoms";
 import { VoiceService } from "./voice-service";
-import { GulinAIModel } from "../gulinai-model";
+import { transcribeAudio } from "./voice-transcribe-client";
 
 export class VoiceWakeWordService {
     private static instance: VoiceWakeWordService | null = null;
@@ -33,7 +33,7 @@ export class VoiceWakeWordService {
     private readonly SPEECH_START_THRESHOLD = 0.13;
     private readonly SPEECH_CONTINUE_THRESHOLD = 0.08;
     private readonly SILENCE_DURATION_MS = 900;
-    private readonly MAX_RECORDING_DURATION_MS = 5000;
+    private readonly MAX_RECORDING_DURATION_MS = 15000;
 
     private readonly WAKE_WORDS = [
         "oye gulin",
@@ -241,49 +241,15 @@ export class VoiceWakeWordService {
             }
 
             const audioBlob = new Blob(this.recordedChunks, { type: mime });
-            const aiConfigs = globalStore.get(GulinAIModel.getInstance().aiModeConfigs) || {};
 
-            let transcript = "";
-
-            // 1. Intentar con Whisper (OpenAI)
-            let openAiKey = "";
-            for (const [k, v] of Object.entries(aiConfigs)) {
-                if ((v as any)["ai:provider"] === "openai" || k.includes("openai")) {
-                    if ((v as any)["ai:apitoken"]) {
-                        openAiKey = (v as any)["ai:apitoken"];
-                        break;
-                    }
-                }
-            }
-
-            if (openAiKey) {
-                try {
-                    const formData = new FormData();
-                    const isWebm = audioBlob.type?.includes("webm") || !audioBlob.type?.includes("mp4");
-                    const ext = isWebm ? "webm" : "mp4";
-                    const mime = isWebm ? "audio/webm" : "audio/mp4";
-                    const cleanBlob = new Blob(this.recordedChunks, { type: mime });
-                    formData.append("file", cleanBlob, `audio.${ext}`);
-                    formData.append("model", "whisper-1");
-                    formData.append("language", "es");
-
-                    const resp = await fetch("https://api.openai.com/v1/audio/transcriptions", {
-                        method: "POST",
-                        headers: {
-                            Authorization: `Bearer ${openAiKey}`,
-                        },
-                        body: formData,
-                    });
-
-                    if (resp.ok) {
-                        const data = await resp.json();
-                        if (data && data.text) {
-                            transcript = data.text.trim();
-                        }
-                    }
-                } catch (err) {
-                    console.warn("Whisper hands-free error:", err);
-                }
+            // Cadena unica de transcripcion (backend local: MiniMax ASR -> Gemini ->
+            // Whisper, con fallback a Whisper en el navegador). Antes este flujo solo
+            // usaba OpenAI Whisper, por lo que con solo MiniMax configurado el modo
+            // Manos Libres no transcribia nada.
+            const outcome = await transcribeAudio(audioBlob);
+            const transcript = outcome.text;
+            if (!transcript) {
+                console.warn("Manos libres: sin transcripcion", outcome.error, outcome.attempts);
             }
 
             if (transcript) {

@@ -770,10 +770,13 @@ export function initIpcHandlers() {
                 const buffer = Buffer.from(audioBase64, "base64");
                 await fs.promises.writeFile(tempFilePath, buffer);
 
+                // Un binario CLI no puede obtener la autorizacion de reconocimiento de voz
+                // de macOS (SFSpeechRecognizer queda en .notDetermined y la tarea nunca
+                // devuelve), por eso este camino es experimental y el flujo principal usa
+                // MiniMax ASR / Gemini desde /gulin/voice-transcribe.
                 const possibleBinPaths = [
                     path.resolve(__dirname, "../../bin/gulin-transcribe"),
                     path.resolve(process.cwd(), "bin/gulin-transcribe"),
-                    "/Users/lordzero1/IA_LoRdZeRo/Gulin_Agent/gulin-term/bin/gulin-transcribe",
                 ];
 
                 const binPath = possibleBinPaths.find((p) => fs.existsSync(p));
@@ -782,7 +785,7 @@ export function initIpcHandlers() {
                 }
 
                 return new Promise((resolve) => {
-                    child_process.execFile(binPath, [tempFilePath], { timeout: 8000 }, (error, stdout, stderr) => {
+                    child_process.execFile(binPath, [tempFilePath], { timeout: 3000 }, (error, stdout, stderr) => {
                         try {
                             fs.unlinkSync(tempFilePath);
                         } catch (e) {}
