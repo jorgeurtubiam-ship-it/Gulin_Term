@@ -21,8 +21,8 @@ func TestApplyMiniMaxDefaultsRellenaHuecos(t *testing.T) {
 	if opts.Config.ContextLimit != DefaultContextLimit {
 		t.Fatalf("ContextLimit = %d, esperado %d", opts.Config.ContextLimit, DefaultContextLimit)
 	}
-	if opts.Config.MaxTokens != MinReasoningTokens {
-		t.Fatalf("MaxTokens = %d, esperado %d", opts.Config.MaxTokens, MinReasoningTokens)
+	if opts.Config.MaxTokens != ReasoningFloorMedium {
+		t.Fatalf("MaxTokens = %d, esperado piso por defecto %d", opts.Config.MaxTokens, ReasoningFloorMedium)
 	}
 }
 
@@ -40,8 +40,8 @@ func TestApplyMiniMaxDefaultsRespetaValoresMayores(t *testing.T) {
 	if opts.Config.ContextLimit != 1000000 {
 		t.Fatalf("ContextLimit fue degradado a %d", opts.Config.ContextLimit)
 	}
-	if opts.Config.MaxTokens != MaxReasoningTokens {
-		t.Fatalf("MaxTokens = %d, esperado techo %d", opts.Config.MaxTokens, MaxReasoningTokens)
+	if opts.Config.MaxTokens != 65536 {
+		t.Fatalf("MaxTokens fue alterado a %d, esperado respetar 65536", opts.Config.MaxTokens)
 	}
 }
 
@@ -63,7 +63,8 @@ func TestApplyMiniMaxDefaultsRecortaModeloLegacy(t *testing.T) {
 }
 
 // TestApplyMiniMaxDefaultsNoBajaPisoFamiliaM verifica que un valor pequeno
-// declarado por el modo se eleve al piso de reasoning de la familia M.
+// declarado por el modo se eleve al piso de reasoning por defecto (medium),
+// NO al maximo de 131072: forzar el maximo era la causa de latencias de 1-2 min.
 func TestApplyMiniMaxDefaultsNoBajaPisoFamiliaM(t *testing.T) {
 	opts := uctypes.GulinChatOpts{}
 	opts.Config.Model = "MiniMax-M3.1-Flash"
@@ -71,8 +72,33 @@ func TestApplyMiniMaxDefaultsNoBajaPisoFamiliaM(t *testing.T) {
 
 	applyMiniMaxDefaults(&opts)
 
-	if opts.Config.MaxTokens != MinReasoningTokens {
-		t.Fatalf("MaxTokens = %d, esperado piso %d", opts.Config.MaxTokens, MinReasoningTokens)
+	if opts.Config.MaxTokens != ReasoningFloorMedium {
+		t.Fatalf("MaxTokens = %d, esperado piso %d", opts.Config.MaxTokens, ReasoningFloorMedium)
+	}
+}
+
+// TestReasoningFloorRespetThinkingLevel garantiza que ai:thinkinglevel controle
+// el presupuesto de reasoning y por tanto la latencia percibida.
+func TestReasoningFloorRespetThinkingLevel(t *testing.T) {
+	casos := []struct {
+		level string
+		want  int
+	}{
+		{"", ReasoningFloorMedium},
+		{uctypes.ThinkingLevelLow, ReasoningFloorLow},
+		{uctypes.ThinkingLevelMedium, ReasoningFloorMedium},
+		{uctypes.ThinkingLevelHigh, ReasoningFloorHigh},
+	}
+	for _, c := range casos {
+		opts := uctypes.GulinChatOpts{}
+		opts.Config.Model = "MiniMax-M3.1-Flash"
+		opts.Config.ThinkingLevel = c.level
+
+		applyMiniMaxDefaults(&opts)
+
+		if opts.Config.MaxTokens != c.want {
+			t.Fatalf("level=%q: MaxTokens = %d, esperado %d", c.level, opts.Config.MaxTokens, c.want)
+		}
 	}
 }
 

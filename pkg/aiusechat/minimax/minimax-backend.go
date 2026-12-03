@@ -24,6 +24,11 @@
 //     cuando llega 0 (por ejemplo, provider forzado desde config).
 //  2. MaxTokens: MiniMax emite un reasoning trace largo antes de la respuesta
 //     visible. Con el default compartido el turno se corta a mitad del
+//     reasoning (finish_reason=length sin texto). Antes este piso era fijo en
+//     131072, lo que hacia que CUALQUIER pregunta tardara 1-2 minutos porque el
+//     gateway completaba el trace entero antes de emitir el primer token. Ahora
+//     el piso depende de ai:thinkinglevel (4k low / 16k medium por defecto /
+//     131k high) y nunca baja el MaxTokens explicito del usuario.
 //     razonamiento. Se aplica un piso propio de 32768.
 //  3. Errores mid-stream: cuando el upstream aborta sin emitir texto, el turno
 //     queda vacio y el usuario no ve causa. Se traduce a un error legible.
@@ -118,6 +123,33 @@ type UseChatBackendShape interface {
 
 // applyMiniMaxDefaults rellena los valores que MiniMax necesita y que el
 // switch compartido de openaichat no puede conocer.
+// Pisos de presupuesto de razonamiento por ThinkingLevel. MiniMax-M3 gasta el
+// presupuesto en el trace antes de la respuesta visible: cuanto mayor sea el
+// piso, mas lenta es la primera palabra. Defaults deliberadamente bajos; el
+// usuario puede subirlos con ai:thinkinglevel si necesita reasoning profundo.
+const (
+	// ThinkingLevelLow  : respuestas rapidas, reasoning minimo.
+	ReasoningFloorLow = 4096
+	// ThinkingLevelMedium (default): equilibrio latencia/calidad.
+	ReasoningFloorMedium = 16384
+	// ThinkingLevelHigh : reasoning profundo, coste alto en latencia.
+	ReasoningFloorHigh = MinReasoningTokens
+)
+
+// reasoningFloorForLevel traduce ai:thinkinglevel al piso de max_tokens. Sin
+// nivel declarado se usa el piso medio (no el maximo): el comportamiento
+// anterior forzaba 131072 siempre y provocaba latencias de 1-2 minutos.
+func reasoningFloorForLevel(level string) int {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "low", "min", "minimal":
+		return ReasoningFloorLow
+	case "high", "max":
+		return ReasoningFloorHigh
+	default:
+		return ReasoningFloorMedium
+	}
+}
+
 func applyMiniMaxDefaults(chatOpts *uctypes.GulinChatOpts) {
 	if chatOpts.Config.ContextLimit <= 0 {
 		chatOpts.Config.ContextLimit = DefaultContextLimit
@@ -126,7 +158,12 @@ func applyMiniMaxDefaults(chatOpts *uctypes.GulinChatOpts) {
 	ceiling := maxTokensCeiling(chatOpts.Config.Model)
 
 	// Piso: asegura espacio para el reasoning trace de la familia M.
-	floor := MinReasoningTokens
+	// El piso depende del ThinkingLevel configurado en el modo: forzar siempre
+	// el maximo (131072) convierte cualquier pregunta trivial en una espera de
+	// 1-2 minutos porque el gateway completa el trace antes de emitir el primer
+	// token visible. El nivel solo puede SUBIR el piso pedido por el usuario,
+	// nunca bajarlo por debajo de su MaxTokens explicito.
+	floor := reasoningFloorForLevel(chatOpts.Config.ThinkingLevel)
 	if isLegacyMiniMaxModel(chatOpts.Config.Model) {
 		floor = 0
 	}
