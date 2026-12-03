@@ -37,6 +37,8 @@ test-results.xml
 
 docsite/
 
+docs/build/
+
 .kilo-format-temp-*
 workspace_embeddings.json
 test-arm64

@@ -1,19 +1,143 @@
 <!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color scheme" content="light dark" />
-    <title>GuLiN</title>
-    <link rel="stylesheet" href="/fontawesome/css/fontawesome.min.css" />
-    <link rel="stylesheet" href="/fontawesome/css/brands.min.css" />
-    <link rel="stylesheet" href="/fontawesome/css/solid.min.css" />
-    <link rel="stylesheet" href="/fontawesome/css/sharp-solid.min.css" />
-    <link rel="stylesheet" href="/fontawesome/css/sharp-regular.min.css" />
-    <link rel="stylesheet" href="/fontawesome/css/custom-icons.min.css" />
-    <script type="module" src="frontend/gulin.ts"></script>
-  </head>
-  <body class="init" data-colorscheme="dark">
-    <div id="main" class="flex flex-col w-full h-full"></div>
-  </body>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GuLiN — Terminal con IA, base de datos y agentes</title>
+<meta name="description" content="GuLiN es un terminal open source con asistente de IA integrado, conexion nativa a bases de datos (PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, SQLite), API Manager, MCP y ejecucion real de comandos." />
+<meta name="keywords" content="AI terminal, agentic terminal, open source terminal, AI database terminal, terminal IA, MCP, CLI con IA, guilin" />
+<meta property="og:title" content="GuLiN — Terminal con IA, base de datos y agentes" />
+<meta property="og:description" content="Terminal open source con asistente de IA, conexion nativa a bases de datos, API Manager y MCP. Ejecuta de verdad." />
+<meta property="og:type" content="website" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<header class="site-header">
+  <nav class="wrap">
+    <a class="brand" href="#top">
+      <span class="brand-mark">G</span>
+      <span class="brand-name">GuLiN</span>
+    </a>
+    <ul class="nav-links">
+      <li><a href="#features">Features</a></li>
+      <li><a href="#install">Instalacion</a></li>
+      <li><a href="#stack">Stack</a></li>
+      <li><a href="#docs">Docs</a></li>
+      <li><a class="btn btn-ghost" href="https://github.com/jorgeurtubiam-ship-it/Gulin_ia">GitHub</a></li>
+    </ul>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap">
+      <p class="eyebrow">Open source &middot; macOS &middot; Linux &middot; Windows</p>
+      <h1>El terminal que <span class="grad">entiende</span> tu base de datos y ejecuta de verdad.</h1>
+      <p class="lead">
+        GuLiN une un asistente de IA en el prompt, conexion nativa a bases de datos,
+        API Manager, MCP y control real de procesos en una sola aplicacion. No es un chat:
+        escribe comandos, lee resultados y continua.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#install">Instalar GuLiN</a>
+        <a class="btn btn-ghost" href="https://github.com/jorgeurtubiam-ship-it/Gulin_ia">Ver el codigo</a>
+      </div>
+      <pre class="terminal"><code><span class="c-prompt">guilin</span><span class="c-dim">@</span>prod <span class="c-prompt">$</span> gulinsrv run <span class="c-str">"migracion de usuarios activos en los ultimos 30 dias"</span>
+
+<span class="c-ok">✓</span> Conectado a PostgreSQL (prod-analytics)
+<span class="c-ok">✓</span> 1.284 filas afectadas &middot; 0.8s
+<span class="c-ok">✓</span> Backup creado: backup_2026-12-03.sql</code></pre>
+    </div>
+  </section>
+
+  <section class="features" id="features">
+    <div class="wrap">
+      <h2>Todo lo que un terminal de IA deberia tener</h2>
+      <p class="section-lead">Sin plugins de pago, sin stubs, sin simulaciones.</p>
+      <div class="grid">
+        <article class="card">
+          <h3>IA en el prompt</h3>
+          <p>Eleccion de modelo, thinking level, streaming y razonamiento profundo. TTS y dictado por voz con deteccion de silencio.</p>
+        </article>
+        <article class="card">
+          <h3>Bases de datos</h3>
+          <p>PostgreSQL, MySQL, SQL Server, Oracle, MongoDB y SQLite con consultas, metricas y perfiles automaticos.</p>
+        </article>
+        <article class="card">
+          <h3>API Manager</h3>
+          <p>Registra endpoints con credenciales y dejalos disponibles para el agente sin filtrar claves al prompt.</p>
+        </article>
+        <article class="card">
+          <h3>MCP y plugins</h3>
+          <p>Servidores MCP configurables y plugins en JavaScript para automatizar tareas repetitivas.</p>
+        </article>
+        <article class="card">
+          <h3>Procesos reales</h3>
+          <p>Ctrl+C, Ctrl+Z, deteccion de fin de comando y control de procesos sin condiciones de carrera.</p>
+        </article>
+        <article class="card">
+          <h3>Mapa neuronal</h3>
+          <p>Infraestructura representada como grafo 3D: servidores, bases de datos, servicios y dependencias.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="install" id="install">
+    <div class="wrap">
+      <h2>Instalacion</h2>
+      <p class="section-lead">Un comando. macOS, Linux y Windows.</p>
+      <div class="install-grid">
+        <div>
+          <h4>macOS / Linux</h4>
+          <pre class="terminal small"><code><span class="c-prompt">$</span> curl -fsSL https://gulin.dev/install.sh | sh</code></pre>
+        </div>
+        <div>
+          <h4>Desde el codigo</h4>
+          <pre class="terminal small"><code><span class="c-prompt">$</span> git clone https://github.com/jorgeurtubiam-ship-it/Gulin_ia.git
+<span class="c-prompt">$</span> cd Gulin_ia &amp;&amp; task build</code></pre>
+        </div>
+        <div>
+          <h4>Windows</h4>
+          <pre class="terminal small"><code><span class="c-prompt">&gt;</span> winget install jorgeurtubiam.GuLiN</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="stack" id="stack">
+    <div class="wrap">
+      <h2>Construido para durar</h2>
+      <div class="stats">
+        <div class="stat"><strong>Go</strong><span>backend y CLI</span></div>
+        <div class="stat"><strong>React + TS</strong><span>interfaz Electron</span></div>
+        <div class="stat"><strong>SQLite</strong><span>estado y secretos</span></div>
+        <div class="stat"><strong>MCP</strong><span>protocolo de herramientas</span></div>
+        <div class="stat"><strong>Multi-LLM</strong><span>MiniMax, OpenAI, Anthropic, Gemini</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="docs" id="docs">
+    <div class="wrap">
+      <h2>Documentacion</h2>
+      <div class="doc-links">
+        <a href="https://github.com/jorgeurtubiam-ship-it/Gulin_ia#readme">README principal</a>
+        <a href="https://github.com/jorgeurtubiam-ship-it/Gulin_ia/blob/main/docs/INSTALL_GULIN.md">Instalacion</a>
+        <a href="https://github.com/jorgeurtubiam-ship-it/Gulin_ia/blob/main/docs/GULIN_FEATURES.md">Features</a>
+        <a href="https://github.com/jorgeurtubiam-ship-it/Gulin_ia/blob/main/docs/architecture.md">Arquitectura</a>
+        <a href="https://github.com/jorgeurtubiam-ship-it/Gulin_ia/blob/main/docs/api_protocol.md">Protocolo de API</a>
+        <a href="https://github.com/jorgeurtubiam-ship-it/Gulin_ia/blob/main/docs/en/README.md">Readme (EN)</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p>GuLiN &middot; Terminal con IA y base de datos &middot; Apache-2.0</p>
+    <p class="c-dim">Hecho por LoRdZeRo &middot; <a href="https://github.com/jorgeurtubiam-ship-it/Gulin_ia">github.com/jorgeurtubiam-ship-it/Gulin_ia</a></p>
+  </div>
+</footer>
+</body>
 </html>
